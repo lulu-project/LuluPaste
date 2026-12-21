@@ -1,0 +1,80 @@
+{
+  "name": "lulupaste",
+  "productName": "LuluPaste",
+  "version": "0.1.0",
+  "description": "딸깍 한 번으로 붙여넣는 프롬프트 보관함 + 복사 바구니",
+  "main": "src/main/main.js",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder --publish never",
+    "dist:win": "electron-builder --win --publish never",
+    "dist:mac": "electron-builder --mac --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lulu-project/LuluPaste.git"
+  },
+  "build": {
+    "appId": "org.luluproject.lulupaste",
+    "productName": "LuluPaste",
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "shortcutName": "LuluPaste",
+      "artifactName": "LuluPaste-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "LuluPaste-${version}-mac.${ext}",
+      "extendInfo": {
+        "LSUIElement": true,
+        "NSAppleEventsUsageDescription": "딸깍 붙여넣기와 📥 담기를 하려고 붙여넣기/복사 키를 보냅니다."
+      }
+    },
+    "dmg": {
+      "title": "LuluPaste",
+      "artifactName": "LuluPaste-${version}-mac.${ext}"
+    },
+    "publish": null
+  }
+}
