@@ -232,9 +232,12 @@ async function releaseFocus() {
 let macAccessWarned = false;
 
 async function pasteFlow(write, { fromShortcut = false } = {}) {
+  // 막대가 키보드를 받고 있으면(검색 중이거나, 운영체제가 막대를 앞으로 가져온 경우) 먼저 원래 창으로 돌려준다.
+  if (win && !focusMode && win.isFocused()) focusMode = true;
   const wasFocused = focusMode;
   await write();
   if (!state.settings.autoPaste) {
+    if (wasFocused) await releaseFocus();
     toast('복사했어요. 원하는 곳에 붙여넣으세요.');
     return true;
   }
@@ -243,6 +246,7 @@ async function pasteFlow(write, { fromShortcut = false } = {}) {
       macAccessWarned = true;
       systemPreferences.isTrustedAccessibilityClient(true); // 허용 창 띄우기
     }
+    if (wasFocused) await releaseFocus();
     toast('복사까지 했어요. 자동 붙여넣기는 「손쉬운 사용」에서 LuluPaste를 켜면 돼요.', { long: true });
     return true;
   }
@@ -331,6 +335,9 @@ async function onClipboardChange() {
   const forced = Date.now() < forceCaptureUntil;
   if (!state.settings.autoCapture && !forced) return;
   if (platform.isConcealed()) return;
+  // 막대에서 붙여넣으려고 우리가 방금 클립보드에 쓴 것은 다시 담지 않는다.
+  const sinceSelf = Date.now() - selfWrite.at;
+  if (sinceSelf < 1500) return;
   let item;
   try {
     item = await readClipboardItem();
@@ -339,7 +346,7 @@ async function onClipboardChange() {
     return;
   }
   if (!item) return;
-  if (item.key === selfWrite.key && Date.now() - selfWrite.at < 4000) return;
+  if (item.key === selfWrite.key && sinceSelf < 4000) return;
   forceCaptureUntil = 0;
   if (grabWaiting) {
     clearTimeout(grabWaiting);
@@ -352,6 +359,7 @@ async function onClipboardChange() {
 
 // 📥 담기: 다른 창에서 선택해 둔 것을 복사 키로 가져온다.
 async function grab() {
+  if (win && !focusMode && win.isFocused()) focusMode = true;
   if (focusMode) await releaseFocus();
   forceCaptureUntil = Date.now() + 2500;
   const ok = await platform.sendCopy();
