@@ -19,6 +19,7 @@ const DEFAULT_SETTINGS = {
   tab: 'basket',
   shortcuts: { toggleBar: '', pasteNext: '', toggleCapture: '', clearBasket: '' },
   itemShortcuts: {},      // 보관함 항목 id → 단축키 (컴퓨터마다 따로)
+  windowPins: [],         // 고정한 창 [{ id, proc, app, title }] (컴퓨터마다 따로)
   firstRun: true,
 };
 

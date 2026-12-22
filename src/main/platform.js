@@ -43,6 +43,77 @@ public static class LuluW {
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
 }
 "@
+# 창 목록 기능은 따로 불러온다. 실패해도 붙여넣기 같은 기본 기능은 그대로 쓰도록.
+$winApi = $true
+try {
+Add-Type @"
+using System;
+using System.Text;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public class LuluWin { public long H; public string T; public uint P; public bool M; }
+public static class LuluWins {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr h, bool alt);
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern int GetWindowTextLength(IntPtr h);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int size);
+  [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+  [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+  // 작업 표시줄에 보이는 창만 고른다(숨은 창, 도구 창, 딸린 창은 뺀다).
+  public static List<LuluWin> List() {
+    var res = new List<LuluWin>();
+    EnumWindows(delegate (IntPtr h, IntPtr l) {
+      if (!IsWindowVisible(h)) return true;
+      int len = GetWindowTextLength(h);
+      if (len == 0) return true;
+      if (GetWindow(h, 4) != IntPtr.Zero) return true;
+      long ex = GetWindowLongPtr(h, -20).ToInt64();
+      if ((ex & 0x80) != 0) return true;
+      int cloaked = 0;
+      DwmGetWindowAttribute(h, 14, out cloaked, 4);
+      if (cloaked != 0) return true;
+      var sb = new StringBuilder(len + 1);
+      GetWindowText(h, sb, sb.Capacity);
+      uint pid;
+      GetWindowThreadProcessId(h, out pid);
+      var w = new LuluWin();
+      w.H = h.ToInt64(); w.T = sb.ToString(); w.P = pid; w.M = IsIconic(h);
+      res.Add(w);
+      return true;
+    }, IntPtr.Zero);
+    return res;
+  }
+
+  // 창을 앞으로 가져온다. Windows는 다른 프로그램이 창을 앞으로 가져오는 걸 막을 때가 있어서 몇 가지 방법을 차례로 쓴다.
+  public static bool Activate(long hv) {
+    IntPtr h = new IntPtr(hv);
+    if (!IsWindow(h)) return false;
+    if (IsIconic(h)) ShowWindow(h, 9);
+    if (SetForegroundWindow(h) && GetForegroundWindow() == h) return true;
+    keybd_event(0xFC, 0, 0, UIntPtr.Zero);
+    keybd_event(0xFC, 0, 2, UIntPtr.Zero);
+    if (SetForegroundWindow(h) && GetForegroundWindow() == h) return true;
+    SwitchToThisWindow(h, true);
+    BringWindowToTop(h);
+    return GetForegroundWindow() == h;
+  }
+}
+"@
+} catch { $winApi = $false; [Console]::Error.WriteLine("window api: " + $_.Exception.Message) }
 $saved = [IntPtr]::Zero
 function Wait-Modifiers {
   # 단축키로 부른 경우, 손가락이 Ctrl/Shift/Alt에서 떨어질 때까지 잠깐 기다린다.
@@ -76,11 +147,37 @@ while ($true) {
       'fgsave' { $saved = [LuluW]::GetForegroundWindow() }
       'fgrestore' {
         if ($saved -ne [IntPtr]::Zero -and [LuluW]::IsWindow($saved)) {
-          # Alt를 한 번 눌렀다 떼야 다른 창을 앞으로 가져올 수 있다(Windows 규칙).
-          [LuluW]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
-          [LuluW]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
-          [void][LuluW]::SetForegroundWindow($saved)
+          if ($winApi) { [void][LuluWins]::Activate($saved.ToInt64()) }
+          else {
+            [LuluW]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+            [LuluW]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+            [void][LuluW]::SetForegroundWindow($saved)
+          }
         }
+      }
+      'windows' {
+        if (-not $winApi) { throw '창 목록 기능을 불러오지 못했어요.' }
+        $wins = [LuluWins]::List()
+        $pids = @($wins | ForEach-Object { [int]$_.P } | Sort-Object -Unique)
+        $procs = @{}
+        $plist = @()
+        if ($pids.Count -gt 0) { $plist = @(Get-Process -Id $pids -ErrorAction SilentlyContinue) }
+        foreach ($p in $plist) {
+          $d = ''
+          try { $d = $p.MainModule.FileVersionInfo.FileDescription } catch {}
+          $procs[[int]$p.Id] = @{ n = $p.ProcessName; d = $d }
+        }
+        $arr = @($wins | ForEach-Object {
+          $info = $procs[[int]$_.P]
+          $n = ''; $d = ''
+          if ($info) { $n = $info.n; $d = $info.d }
+          [pscustomobject]@{ h = [string]$_.H; t = $_.T; p = [int]$_.P; n = $n; d = $d; m = $_.M }
+        })
+        $out = B64 (ConvertTo-Json -InputObject $arr -Compress -Depth 3)
+      }
+      'activate' {
+        if (-not $winApi) { throw '창 목록 기능을 불러오지 못했어요.' }
+        $out = [string][LuluWins]::Activate([long]$arg)
       }
       'files' {
         $list = @([System.Windows.Forms.Clipboard]::GetFileDropList())
@@ -202,6 +299,55 @@ function plistUnescape(s) {
     .replace(/&apos;/g, "'")
     .replace(/&amp;/g, '&');
 }
+
+
+// 창 목록에 보여줄 앱 이름
+const APP_NAMES = {
+  chrome: 'Chrome', msedge: 'Edge', firefox: 'Firefox', whale: '웨일',
+  winword: 'Word', excel: 'Excel', powerpnt: 'PowerPoint', outlook: 'Outlook', onenote: 'OneNote',
+  hwp: '한글', hword: '한글', hcell: '한셀', hshow: '한쇼',
+  powershell: 'PowerShell', pwsh: 'PowerShell', cmd: '명령 프롬프트', windowsterminal: '터미널', wt: '터미널',
+  explorer: '파일 탐색기', notepad: '메모장', code: 'VS Code', claude: 'Claude', kakaotalk: '카카오톡',
+  slack: 'Slack', notion: 'Notion', acrobat: 'Acrobat', acrord32: 'Acrobat',
+};
+function appLabel(proc, desc) {
+  const key = String(proc || '').toLowerCase();
+  if (APP_NAMES[key]) return APP_NAMES[key];
+  if (desc && desc.length <= 30) return desc;
+  return proc || '기타';
+}
+
+// macOS: 보이는 앱들의 창 목록 (손쉬운 사용 권한 필요)
+const MAC_LIST = `
+var se = Application('System Events');
+var out = [];
+var procs = se.processes.whose({ backgroundOnly: false })();
+for (var p of procs) {
+  var name = p.name();
+  var wins = [];
+  try { wins = p.windows(); } catch (e) {}
+  for (var i = 0; i < wins.length; i++) {
+    var w = wins[i], t = '', m = false;
+    try { t = w.name() || ''; } catch (e) {}
+    try { m = w.attributes.byName('AXMinimized').value(); } catch (e) {}
+    if (t) out.push({ app: name, i: i, title: t, m: m });
+  }
+}
+JSON.stringify(out);
+`;
+const macActivate = (app, i, title) => `
+var se = Application('System Events');
+var p = se.processes.byName(${JSON.stringify(app)});
+var wins = p.windows();
+var w = null;
+for (var k = 0; k < wins.length; k++) { try { if (wins[k].name() === ${JSON.stringify(title)}) { w = wins[k]; break; } } catch (e) {} }
+if (!w && wins.length > ${i}) w = wins[${i}];
+p.frontmost = true;
+if (w) {
+  try { if (w.attributes.byName('AXMinimized').value()) w.attributes.byName('AXMinimized').value = false; } catch (e) {}
+  try { w.actions.byName('AXRaise').perform(); } catch (e) {}
+}
+`;
 
 // ===================== 공통 =====================
 class Platform {
@@ -378,6 +524,56 @@ class Platform {
   }
   async restoreForeground() {
     if (IS_WIN) await this.win.req('fgrestore').catch(() => {});
+  }
+
+  // ---------- 열려 있는 창 ----------
+  // [{ id, title, app, minimized }] 를 돌려준다. id는 이번 실행 동안만 쓰는 값.
+  async listWindows() {
+    if (process.env.LULU_FAKE_WINDOWS) return JSON.parse(process.env.LULU_FAKE_WINDOWS);
+    if (IS_WIN) {
+      const b64 = await this.win.req('windows', '', 10000);
+      const raw = JSON.parse(Buffer.from(b64, 'base64').toString('utf8') || '[]');
+      const arr = Array.isArray(raw) ? raw : [raw];
+      return arr
+        .filter((w) => w && w.t && Number(w.p) !== process.pid && w.n !== 'LuluPaste')
+        .map((w) => ({
+          id: String(w.h),
+          title: w.t,
+          app: appLabel(w.n, w.d),
+          proc: String(w.n || '').toLowerCase(),
+          minimized: !!w.m,
+        }));
+    }
+    if (IS_MAC) {
+      const r = await run('osascript', ['-l', 'JavaScript', '-e', MAC_LIST], { timeout: 15000 });
+      if (!r.ok) throw new Error(r.stderr.trim() || '창 목록을 읽지 못했어요');
+      const arr = JSON.parse(r.stdout || '[]');
+      return arr
+        .filter((w) => w.app !== 'LuluPaste' && w.title)
+        .map((w) => ({ id: `${w.app}\u0000${w.i}\u0000${w.title}`, title: w.title, app: w.app, proc: w.app.toLowerCase(), minimized: !!w.m }));
+    }
+    const r = await run('wmctrl', ['-l']);
+    if (!r.ok) return [];
+    return r.stdout
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => {
+        const m = l.match(/^(\S+)\s+\S+\s+\S+\s+(.*)$/);
+        return m && { id: m[1], title: m[2], app: '', proc: '', minimized: false };
+      })
+      .filter(Boolean);
+  }
+
+  async activateWindow(id) {
+    if (IS_WIN) return (await this.win.req('activate', String(id))) === 'True';
+    if (IS_MAC) {
+      const [app, i, title] = String(id).split('\u0000');
+      const r = await run('osascript', ['-l', 'JavaScript', '-e', macActivate(app, Number(i), title)]);
+      if (!r.ok) throw new Error(r.stderr.trim());
+      return true;
+    }
+    const r = await run('wmctrl', ['-i', '-a', String(id)]);
+    return r.ok;
   }
 
   // 마우스로 영역을 고르는 화면 캡처. 결과는 클립보드로 들어오고, 감시가 바구니에 담는다.

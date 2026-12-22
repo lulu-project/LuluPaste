@@ -41,6 +41,9 @@
     selecting: { basket: false, lib: false },
     sel: { basket: new Set(), lib: new Set() },
     focused: false,
+    wins: [], // 열려 있는 창
+    winErr: '',
+    winQ: '',
   };
 
   const isMac = () => S && S.platform === 'mac';
@@ -132,10 +135,13 @@
 
     $('tabBasket').classList.toggle('active', ui.tab === 'basket');
     $('tabLib').classList.toggle('active', ui.tab === 'lib');
+    $('tabWin').classList.toggle('active', ui.tab === 'win');
     $('basketView').hidden = ui.tab !== 'basket';
     $('libView').hidden = ui.tab !== 'lib';
+    $('winView').hidden = ui.tab !== 'win';
     renderBasket();
     renderLib();
+    renderWin();
   }
 
   // ----- 바구니
@@ -700,12 +706,144 @@
   $('captureBtn').onclick = () => api['settings:set']({ autoCapture: !S.settings.autoCapture });
   $('tabBasket').onclick = () => setTab('basket');
   $('tabLib').onclick = () => setTab('lib');
+  $('tabWin').onclick = () => setTab('win');
 
   function setTab(t) {
     ui.tab = t;
     api['settings:set']({ tab: t });
     renderAll();
+    if (t === 'win') loadWindows();
   }
+
+  // ---------------------------------------------------------------- 창
+  const BADGE_COLORS = ['#ff4f00', '#1d2bd8', '#0b8a5a', '#8a3ffc', '#c8321e', '#0072c3', '#b28600', '#16171a'];
+  function badge(app) {
+    const name = app || '?';
+    let h = 0;
+    for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    const short = /[가-힣]/.test(name[0]) ? name.slice(0, 2) : name.slice(0, 2);
+    return `<span class="app-badge" style="background:${BADGE_COLORS[h % BADGE_COLORS.length]}">${esc(short)}</span>`;
+  }
+
+  let winLoading = false;
+  async function loadWindows() {
+    if (winLoading) return;
+    winLoading = true;
+    try {
+      const r = await api['win:list']();
+      if (r && r.ok) {
+        ui.wins = r.windows;
+        ui.winErr = '';
+      } else if (r) {
+        ui.winErr = r.message || '창 목록을 읽지 못했어요.';
+      }
+    } finally {
+      winLoading = false;
+    }
+    renderWin();
+  }
+  setInterval(() => {
+    if (ui.tab === 'win' && S && !S.settings.collapsed && !document.hidden) loadWindows();
+  }, 3000);
+
+  function matchPin(pin) {
+    return ui.wins.find((w) => w.id === pin.id) || ui.wins.find((w) => w.proc === pin.proc && w.title === pin.title);
+  }
+
+  function winRow(w, { pinIndex = -1, closed = false } = {}) {
+    const pinned = pinIndex >= 0 || S.settings.windowPins.some((p) => p.id === w.id || (p.proc === w.proc && p.title === w.title));
+    const meta = [w.app, w.minimized ? '최소화됨' : '', closed ? '닫혀 있음' : ''].filter(Boolean).join(' · ');
+    const acts =
+      pinIndex >= 0
+        ? `<button class="act" data-act="up" title="위로">${I.up}</button><button class="act" data-act="down" title="아래로">${I.down}</button><button class="act del" data-act="unpin" title="고정 풀기">${I.x}</button>`
+        : '';
+    return `<div class="row win ${closed ? 'closed' : ''}" data-wid="${esc(w.id || '')}" data-pin="${pinIndex}">
+      <button class="star ${pinned ? 'on' : ''}" data-act="pin" title="${pinned ? '고정 풀기' : '고정'}">${I.star}</button>
+      ${badge(w.app)}
+      <div class="body"><div class="title">${esc(w.title)}</div><div class="meta">${esc(meta)}</div></div>
+      ${acts ? `<div class="acts">${acts}</div>` : ''}
+    </div>`;
+  }
+
+  function renderWin() {
+    if (!S || ui.tab !== 'win') return;
+    const q = ui.winQ.trim().toLowerCase();
+    const hit = (w) => !q || (w.title + ' ' + w.app).toLowerCase().includes(q);
+    const pins = S.settings.windowPins;
+    let html = '';
+    if (ui.winErr) html += `<div class="empty"><b>창 목록을 읽지 못했어요</b>${esc(ui.winErr)}${isMac() ? '<br>설정에서 「손쉬운 사용」 권한을 켜 주세요.' : ''}</div>`;
+    const pinnedIds = new Set();
+    const pinRows = pins
+      .map((p, i) => {
+        const w = matchPin(p);
+        if (w) pinnedIds.add(w.id);
+        const shown = w || p;
+        return hit(shown) ? winRow(shown, { pinIndex: i, closed: !w }) : '';
+      })
+      .join('');
+    if (pinRows) html += `<div class="group">${I.star} 고정</div>` + pinRows;
+    const groups = new Map();
+    for (const w of ui.wins) {
+      if (pinnedIds.has(w.id) || !hit(w)) continue;
+      if (!groups.has(w.app)) groups.set(w.app, []);
+      groups.get(w.app).push(w);
+    }
+    for (const [app, list] of groups) {
+      html += `<div class="group">${esc(app || '기타')} <span class="n">${list.length}</span></div>` + list.map((w) => winRow(w)).join('');
+    }
+    if (!html) html = `<div class="empty"><b>${q ? '찾는 창이 없어요' : '창을 불러오는 중…'}</b></div>`;
+    const list = $('winList');
+    const keep = list.scrollTop;
+    list.innerHTML = html;
+    list.scrollTop = keep;
+  }
+
+  $('winRefresh').onclick = () => loadWindows();
+  $('winSearch').addEventListener('input', (e) => {
+    ui.winQ = e.target.value;
+    renderWin();
+  });
+  $('winSearch').addEventListener('keydown', (e) => {
+    if (e.isComposing) return;
+    if (e.key === 'Escape') {
+      e.target.value = '';
+      ui.winQ = '';
+      renderWin();
+      dropFocus();
+    } else if (e.key === 'Enter') {
+      const first = $('winList').querySelector('.row.win:not(.closed)');
+      if (first) first.click();
+    }
+  });
+  $('winList').addEventListener('click', async (e) => {
+    const row = e.target.closest('.row.win');
+    if (!row) return;
+    const pinIndex = Number(row.dataset.pin);
+    const id = row.dataset.wid;
+    const act = e.target.closest('[data-act]');
+    if (act) {
+      const a = act.dataset.act;
+      if (a === 'unpin') return api['win:unpin'](pinIndex);
+      if (a === 'pin') {
+        if (pinIndex >= 0) return api['win:unpin'](pinIndex);
+        const w = ui.wins.find((x) => x.id === id);
+        if (w) api['win:pin'](w);
+        return;
+      }
+      if (a === 'up' || a === 'down') {
+        const order = S.settings.windowPins.map((_, i) => i);
+        const j = a === 'up' ? pinIndex - 1 : pinIndex + 1;
+        if (j < 0 || j >= order.length) return;
+        [order[pinIndex], order[j]] = [order[j], order[pinIndex]];
+        return api['win:reorderPins'](order);
+      }
+      return;
+    }
+    if (row.classList.contains('closed')) return;
+    if (ui.focused) await dropFocus();
+    await api['win:activate'](id);
+    setTimeout(loadWindows, 400);
+  });
 
   $('nextBtn').onclick = () => api['basket:pasteNext']();
   $('grabBtn').innerHTML = `${I.grab}담기`;
@@ -1022,8 +1160,9 @@
 
   api['get-state']().then((s) => {
     S = s;
-    ui.tab = s.settings.tab === 'lib' ? 'lib' : 'basket';
+    ui.tab = ['lib', 'win'].includes(s.settings.tab) ? s.settings.tab : 'basket';
     renderAll();
+    if (ui.tab === 'win') loadWindows();
     if (s.settings.firstRun) {
       api['settings:set']({ firstRun: false });
       showToast({

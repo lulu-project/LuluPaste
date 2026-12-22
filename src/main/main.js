@@ -825,6 +825,43 @@ function setupIpc() {
     if (!ok) shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
     return ok;
   });
+  handle('win:list', async () => {
+    try {
+      return { ok: true, windows: await platform.listWindows() };
+    } catch (e) {
+      log('list windows error', e.message);
+      return { ok: false, message: e.message };
+    }
+  });
+  handle('win:activate', async (id) => {
+    let ok = false;
+    try {
+      ok = await platform.activateWindow(id);
+    } catch (e) {
+      log('activate error', e.message);
+    }
+    if (!ok) toast('창을 앞으로 가져오지 못했어요. 닫혔거나, 관리자 권한으로 실행된 창일 수 있어요.');
+    return ok;
+  });
+  handle('win:pin', (w) => {
+    const pins = state.settings.windowPins.slice();
+    const i = pins.findIndex((p) => p.id === w.id || (p.proc === w.proc && p.title === w.title));
+    if (i >= 0) pins.splice(i, 1);
+    else pins.push({ id: w.id, proc: w.proc, app: w.app, title: w.title });
+    state.setSettings({ windowPins: pins });
+    push();
+  });
+  handle('win:unpin', (index) => {
+    const pins = state.settings.windowPins.slice();
+    pins.splice(index, 1);
+    state.setSettings({ windowPins: pins });
+    push();
+  });
+  handle('win:reorderPins', (order) => {
+    const pins = state.settings.windowPins;
+    state.setSettings({ windowPins: order.map((i) => pins[i]).filter(Boolean) });
+    push();
+  });
   handle('open-data-folder', () => shell.openPath(app.getPath('userData')));
   handle('open-log', () => (fs.existsSync(logFile()) ? shell.showItemInFolder(logFile()) : shell.openPath(app.getPath('userData'))));
   handle('diag', async () => {

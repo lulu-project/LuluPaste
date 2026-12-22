@@ -1,7 +1,7 @@
 {
   "name": "lulupaste",
   "productName": "LuluPaste",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "딸깍 한 번으로 붙여넣는 프롬프트 보관함 + 복사 바구니",
   "main": "src/main/main.js",
   "private": true,

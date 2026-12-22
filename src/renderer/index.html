@@ -26,6 +26,7 @@
   <nav class="tabs" role="tablist">
     <button id="tabBasket" class="tabbtn" role="tab">바구니 <span id="basketCount" class="count"></span></button>
     <button id="tabLib" class="tabbtn" role="tab">보관함</button>
+    <button id="tabWin" class="tabbtn" role="tab">창</button>
   </nav>
 
   <!-- 바구니 -->
@@ -62,6 +63,18 @@
     <div id="libList" class="list"></div>
     <footer class="foot">
       <button id="newBtn" class="primary"></button>
+    </footer>
+  </section>
+
+  <!-- 창 -->
+  <section id="winView" class="view" hidden>
+    <div class="search-row">
+      <input id="winSearch" type="search" placeholder="창 찾기 (제목, 앱 이름)" autocomplete="off" spellcheck="false">
+    </div>
+    <div id="winList" class="list"></div>
+    <footer class="foot">
+      <p class="hint" style="margin:0">Chrome 탭은 탭을 창 밖으로 끌어내면 따로 보여요. 자주 쓰는 창은 ★로 고정하세요.</p>
+      <button id="winRefresh" class="secondary-wide">목록 새로 고침</button>
     </footer>
   </section>
 

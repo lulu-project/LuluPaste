@@ -11,6 +11,7 @@ const CALLS = [
   'cat:add', 'cat:rename', 'cat:remove', 'cat:reorder', 'cat:menu',
   'settings:set', 'settings:libraryDir', 'shortcut:set', 'shortcut:pause', 'shortcut:resume',
   'ctx:install', 'ctx:uninstall', 'mac:access', 'open-data-folder', 'open-log', 'diag', 'quit',
+  'win:list', 'win:activate', 'win:pin', 'win:unpin', 'win:reorderPins',
 ];
 
 const api = {};
