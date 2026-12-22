@@ -8,6 +8,9 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { fileURLToPath } = require('url');
+const crypto = require('crypto');
+
+const hash = (d) => crypto.createHash('sha1').update(d).digest('hex');
 
 const IS_WIN = process.platform === 'win32';
 const IS_MAC = process.platform === 'darwin';
@@ -100,8 +103,10 @@ while ($true) {
 `;
 
 class WinHelper {
-  constructor(dir) {
+  constructor(dir, log = () => {}) {
     this.dir = dir;
+    this.log = log;
+    this.lastError = '';
     this.n = 0;
     this.pending = new Map();
     this.buf = '';
@@ -129,11 +134,24 @@ class WinHelper {
         if (!p) continue;
         this.pending.delete(rid);
         if (status === 'OK') p.resolve(payload);
-        else p.reject(new Error(Buffer.from(payload, 'base64').toString('utf8')));
+        else {
+          const msg = Buffer.from(payload, 'base64').toString('utf8');
+          this.lastError = msg;
+          this.log('helper error', msg);
+          p.reject(new Error(msg));
+        }
       }
     });
-    this.proc.stderr.on('data', (d) => console.error('[helper]', String(d)));
-    this.proc.on('exit', () => {
+    this.proc.stderr.on('data', (d) => {
+      this.lastError = String(d).trim().slice(0, 500);
+      this.log('helper stderr', this.lastError);
+    });
+    this.proc.on('error', (e) => {
+      this.lastError = e.message;
+      this.log('helper spawn error', e.message);
+    });
+    this.proc.on('exit', (code) => {
+      this.log('helper exit', code);
       for (const p of this.pending.values()) p.reject(new Error('helper exited'));
       this.pending.clear();
       this.proc = null;
@@ -164,17 +182,6 @@ class WinHelper {
 }
 
 // ===================== macOS =====================
-const MAC_WATCH = `
-ObjC.import('AppKit');
-var pb = $.NSPasteboard.generalPasteboard;
-var last = -1;
-while (true) {
-  var c = pb.changeCount;
-  if (c !== last) { last = c; console.log(String(c)); }
-  delay(0.25);
-}
-`;
-
 // 단축키를 누르던 손가락이 떨어질 때까지 기다렸다가 Cmd+키를 보낸다.
 // 한글 입력 상태에서도 되도록 글자 대신 키 번호(V=9, C=8)를 쓴다.
 const macKeyScript = (keyCode) => `
@@ -198,64 +205,62 @@ function plistUnescape(s) {
 
 // ===================== 공통 =====================
 class Platform {
-  constructor(userDir) {
+  constructor(userDir, log = () => {}) {
     this.userDir = userDir;
+    this.log = log;
+    this.status = { running: false, lastPoll: 0, lastChange: 0, error: '' };
     this.name = IS_WIN ? 'win' : IS_MAC ? 'mac' : 'linux';
-    this.win = IS_WIN ? new WinHelper(userDir) : null;
+    this.win = IS_WIN ? new WinHelper(userDir, log) : null;
     this.watchProc = null;
     this.timer = null;
   }
 
   // 클립보드가 바뀔 때마다 onChange를 부른다.
+  // 바깥 프로그램(PowerShell, osascript)에 기대지 않고 앱 안에서 직접 살펴본다.
+  // 회사 보안 프로그램이 PowerShell을 막아도 자동 담기는 되도록.
   startWatcher(onChange) {
-    if (IS_WIN) {
-      this.win.start();
-      let last = null;
-      const tick = async () => {
-        try {
-          const seq = await this.win.req('seq');
-          if (last !== null && seq !== last) onChange();
-          last = seq;
-        } catch (e) {
-          console.error(e.message);
+    let last = null;
+    this.status = { running: true, lastPoll: 0, lastChange: 0, error: '' };
+    const poll = () => {
+      try {
+        const s = this.signature();
+        this.status.lastPoll = Date.now();
+        this.status.error = '';
+        if (last !== null && s !== last) {
+          this.status.lastChange = Date.now();
+          onChange();
         }
-        this.timer = setTimeout(tick, 300);
-      };
-      tick();
-    } else if (IS_MAC) {
-      let first = true;
-      const startProc = () => {
-        this.watchProc = spawn('osascript', ['-l', 'JavaScript', '-e', MAC_WATCH]);
-        let buf = '';
-        // osascript의 console.log는 stderr로 나온다.
-        this.watchProc.stderr.on('data', (d) => {
-          buf += String(d);
-          let i;
-          while ((i = buf.indexOf('\n')) >= 0) {
-            buf = buf.slice(i + 1);
-            if (first) first = false;
-            else onChange();
-          }
-        });
-        this.watchProc.on('exit', () => {
-          this.watchProc = null;
-          if (!this.stopped) setTimeout(startProc, 2000);
-        });
-      };
-      startProc();
-    } else {
-      // 그 밖의 운영체제: 내용으로 비교
-      let last = null;
-      const sig = () => {
-        const img = clipboard.readImage();
-        return clipboard.readText() + '|' + (img.isEmpty() ? '' : JSON.stringify(img.getSize()));
-      };
-      this.timer = setInterval(() => {
-        const s = sig();
-        if (last !== null && s !== last) onChange();
         last = s;
-      }, 500);
+      } catch (e) {
+        this.status.error = String(e && e.message ? e.message : e);
+        this.log('watch error', this.status.error);
+      }
+    };
+    poll();
+    this.timer = setInterval(poll, 400);
+  }
+
+  // 클립보드 내용을 짧게 요약한 값. 이 값이 바뀌면 새로 복사한 것으로 본다.
+  signature() {
+    const formats = clipboard.availableFormats();
+    const text = clipboard.readText();
+    let sig = formats.join(',') + '|' + text.length + ':' + hash(text);
+    if (IS_WIN) sig += '|' + clipboard.readBuffer('FileNameW').toString('hex');
+    else if (IS_MAC) sig += '|' + clipboard.read('public.file-url');
+    else sig += '|' + clipboard.read('text/uri-list');
+    if (!text && formats.some((f) => f.startsWith('image/'))) {
+      const img = clipboard.readImage();
+      if (!img.isEmpty()) {
+        const { width, height } = img.getSize();
+        // 큰 그림은 가운데 일부만 비교한다(매번 전체를 읽으면 무겁다).
+        const part =
+          width * height <= 2000000
+            ? img.toBitmap()
+            : img.crop({ x: Math.floor(width / 2) - 64, y: Math.floor(height / 2) - 64, width: 128, height: 128 }).toBitmap();
+        sig += `|${width}x${height}:${hash(part)}`;
+      }
     }
+    return sig;
   }
 
   stop() {

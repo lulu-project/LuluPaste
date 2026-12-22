@@ -10,7 +10,7 @@ const CALLS = [
   'lib:paste', 'lib:save', 'lib:remove', 'lib:clear', 'lib:reorder', 'lib:move', 'lib:pin', 'lib:menu',
   'cat:add', 'cat:rename', 'cat:remove', 'cat:reorder', 'cat:menu',
   'settings:set', 'settings:libraryDir', 'shortcut:set', 'shortcut:pause', 'shortcut:resume',
-  'ctx:install', 'ctx:uninstall', 'mac:access', 'open-data-folder', 'quit',
+  'ctx:install', 'ctx:uninstall', 'mac:access', 'open-data-folder', 'open-log', 'diag', 'quit',
 ];
 
 const api = {};

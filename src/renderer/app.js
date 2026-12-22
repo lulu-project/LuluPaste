@@ -592,6 +592,11 @@
           : ''
       }
 
+      <h3>문제 진단</h3>
+      <div id="diag" class="path">확인하는 중…</div>
+      <div style="display:flex;gap:6px;margin:6px 0"><button class="small-btn" id="diagRefresh">다시 확인</button><button class="small-btn" id="openLog">기록 파일 보기</button></div>
+      <p class="hint">무언가를 복사한 뒤 「다시 확인」을 누르면, 마지막 복사가 왜 담기지 않았는지 보여요.</p>
+
       <h3>정리</h3>
       <div class="opt"><div>보관함 전체 비우기<small>되돌리기로 복구할 수 있어요.</small></div><button class="small-btn danger" id="libClear">비우기</button></div>
       <div class="opt"><div>데이터 폴더 열기<small>바구니, 설정, 그림이 저장된 곳</small></div><button class="small-btn" id="dataDir">열기</button></div>
@@ -659,6 +664,28 @@
           closeModal();
         };
         root.querySelector('#dataDir').onclick = () => api['open-data-folder']();
+        const diagEl = root.querySelector('#diag');
+        const loadDiag = async () => {
+          const d = await api.diag();
+          if (!d || !diagEl.isConnected) return;
+          const t = (ms) => (ms ? ago(ms) : '없음');
+          diagEl.textContent = [
+            `버전 ${d.version} · ${d.os}`,
+            `자동 담기: ${d.autoCapture ? '켜짐' : '꺼짐'}`,
+            `클립보드 살피기: ${d.watcher}${d.watcherError ? ' (' + d.watcherError + ')' : ''}`,
+            `마지막 복사 감지: ${t(d.lastChange)}`,
+            `마지막 처리: ${d.lastCapture.result || '없음'}${d.lastCapture.at ? ' (' + t(d.lastCapture.at) + ')' : ''}`,
+            `지금 클립보드 형식: ${d.formats.join(', ') || '비어 있음'}`,
+            d.helper !== '해당 없음' ? `붙여넣기 도우미: ${d.helper}` : '',
+            d.access === null ? '' : `손쉬운 사용 권한: ${d.access ? '켜짐' : '꺼짐 (자동 붙여넣기가 안 돼요)'}`,
+          ]
+            .filter(Boolean)
+            .join('\n');
+        };
+        diagEl.style.whiteSpace = 'pre-wrap';
+        loadDiag();
+        root.querySelector('#diagRefresh').onclick = loadDiag;
+        root.querySelector('#openLog').onclick = () => api['open-log']();
         root.querySelector('#quit').onclick = () => api.quit();
         root.querySelector('#sClose').onclick = () => closeModal();
       }

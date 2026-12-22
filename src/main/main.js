@@ -40,6 +40,18 @@ let forceCaptureUntil = 0; // 📥 담기, 📸 캡처 직후에는 자동 담�
 let grabWaiting = null;
 
 const inboxDir = () => path.join(app.getPath('userData'), 'inbox');
+const logFile = () => path.join(app.getPath('userData'), 'lulupaste.log');
+
+// 문제를 찾을 수 있게 남기는 기록. 복사한 내용 자체는 적지 않는다.
+function log(...parts) {
+  try {
+    const f = logFile();
+    if (fs.existsSync(f) && fs.statSync(f).size > 1024 * 1024) fs.renameSync(f, f + '.old');
+    const line = parts.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ');
+    fs.appendFileSync(f, `${new Date().toISOString()} ${line}\n`);
+  } catch {}
+}
+let lastCapture = { at: 0, result: '' };
 
 // ---------------------------------------------------------------- 상태를 화면에 보내기
 function imageUrl(file) {
@@ -332,21 +344,27 @@ async function readClipboardItem() {
 }
 
 async function onClipboardChange() {
+  const skip = (why) => {
+    lastCapture = { at: Date.now(), result: why };
+    log('capture skipped:', why);
+  };
   const forced = Date.now() < forceCaptureUntil;
-  if (!state.settings.autoCapture && !forced) return;
-  if (platform.isConcealed()) return;
+  if (!state.settings.autoCapture && !forced) return skip('자동 담기 꺼짐');
+  if (platform.isConcealed()) return skip('비밀번호 등 숨김 표시가 된 복사');
   // 막대에서 붙여넣으려고 우리가 방금 클립보드에 쓴 것은 다시 담지 않는다.
   const sinceSelf = Date.now() - selfWrite.at;
-  if (sinceSelf < 1500) return;
+  if (sinceSelf < 1500) return skip('막대에서 붙여넣은 것');
   let item;
   try {
     item = await readClipboardItem();
   } catch (e) {
-    console.error('read clipboard', e);
-    return;
+    log('read clipboard error', e && e.stack ? e.stack : String(e));
+    return skip('클립보드 읽기 오류: ' + e.message);
   }
-  if (!item) return;
-  if (item.key === selfWrite.key && sinceSelf < 4000) return;
+  if (!item) return skip('담을 수 있는 내용 없음 (형식: ' + clipboard.availableFormats().join(', ') + ')');
+  if (item.key === selfWrite.key && sinceSelf < 4000) return skip('막대에서 붙여넣은 것');
+  lastCapture = { at: Date.now(), result: '담음: ' + item.kind };
+  log('captured', item.kind, item.kind === 'text' ? item.text.length + ' chars' : '');
   forceCaptureUntil = 0;
   if (grabWaiting) {
     clearTimeout(grabWaiting);
@@ -808,6 +826,30 @@ function setupIpc() {
     return ok;
   });
   handle('open-data-folder', () => shell.openPath(app.getPath('userData')));
+  handle('open-log', () => (fs.existsSync(logFile()) ? shell.showItemInFolder(logFile()) : shell.openPath(app.getPath('userData'))));
+  handle('diag', async () => {
+    let helper = '해당 없음';
+    if (IS_WIN) {
+      try {
+        helper = (await platform.win.req('ping', '', 4000)) === 'pong' ? '정상' : '응답 이상';
+      } catch (e) {
+        helper = '오류: ' + (platform.win.lastError || e.message);
+      }
+    }
+    const w = platform.status;
+    return {
+      version: app.getVersion(),
+      os: `${process.platform} ${process.arch}`,
+      autoCapture: state.settings.autoCapture,
+      watcher: w.running ? (Date.now() - w.lastPoll < 3000 ? '동작 중' : '멈춤') : '안 켜짐',
+      watcherError: w.error,
+      lastChange: w.lastChange,
+      lastCapture,
+      formats: clipboard.availableFormats(),
+      helper,
+      access: IS_MAC ? systemPreferences.isTrustedAccessibilityClient(false) : null,
+    };
+  });
   handle('quit', () => app.quit());
 }
 
@@ -825,7 +867,8 @@ app.on('second-instance', (_e, argv) => {
 
 app.whenReady().then(() => {
   state = new State({ userDir: app.getPath('userData') });
-  platform = new Platform(app.getPath('userData'));
+  platform = new Platform(app.getPath('userData'), log);
+  log('start', app.getVersion(), process.platform, process.arch);
   if (IS_MAC && app.dock) app.dock.hide();
 
   if (state.expireBasket()) state.saveBasket();
