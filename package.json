@@ -1,7 +1,7 @@
 {
   "name": "lulupaste",
   "productName": "LuluPaste",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "딸깍 한 번으로 붙여넣는 프롬프트 보관함 + 복사 바구니",
   "main": "src/main/main.js",
   "private": true,
@@ -14,7 +14,7 @@
     "dist:mac": "electron-builder --mac --publish never"
   },
   "devDependencies": {
-    "electron": "^45.8.2",
+    "electron": "43.10.1",
     "electron-builder": "^26.18.0"
   },
   "repository": {
