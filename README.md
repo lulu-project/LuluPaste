@@ -92,8 +92,8 @@ npm test
 ```
 
 - 설치 파일은 GitHub Actions가 만듭니다. `main`에 올리면 Actions 탭의 실행 결과에서 내려받을 수 있습니다.
-- **릴리스 만들기:** Actions 탭 → 「설치 파일 만들기」 → **Run workflow** → 「릴리스로 올리기」를 체크하고 실행합니다. `package.json`의 버전(예: `0.1.0`)으로 `v0.1.0` 릴리스가 만들어지고, 설치 파일이 거기에 올라갑니다. 다음 버전을 낼 때는 `package.json`의 `version`을 먼저 올려 주세요.
-- `v`로 시작하는 태그를 직접 올려도 같은 릴리스가 만들어집니다.
+- **릴리스 만들기:** GitHub의 Releases → **Draft a new release**에서 태그 이름을 정하고 **Publish release**를 누르면, 10분쯤 뒤 그 릴리스에 Windows·Mac 설치 파일이 자동으로 붙습니다. 진행 상황은 Actions 탭에서 볼 수 있어요.
+- 이미 만든 릴리스에 설치 파일이 없으면 Actions 탭 → 「설치 파일 만들기」 → **Run workflow**에서 「이미 만든 릴리스의 태그 이름」에 태그를 적고 실행하세요.
 
 ### 구조
 | 파일 | 역할 |
