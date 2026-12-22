@@ -549,6 +549,8 @@
   }
 
   // ----- 설정
+  const THEMES = [['blue', '파랑'], ['green', '초록'], ['gray', '회색'], ['orange', '주황']];
+
   function openSettings() {
     const st = S.settings;
     const sw = (key, on, title, sub) =>
@@ -565,6 +567,7 @@
       ${sw('autoCapture', st.autoCapture, '복사하면 바구니에 자동으로 담기', 'Ctrl+C / Cmd+C, 오른쪽 클릭 → 복사 모두 담겨요. 비밀번호 관리자에서 복사한 건 담지 않아요.')}
       ${sw('autoPaste', st.autoPaste, '딸깍하면 바로 붙여넣기', '끄면 복사까지만 하고, 붙여넣기는 직접 해요.')}
       ${sw('openAtLogin', st.openAtLogin, '컴퓨터를 켜면 같이 켜기', '자동 담기는 앱이 켜져 있을 때만 돼요.')}
+      ${sw('alwaysOnTop', st.alwaysOnTop, '막대를 항상 위에 두기', '끄면 다른 창 뒤로 갈 수 있어요. 그때는 작업 표시줄이나 트레이 아이콘을 눌러 꺼내요.')}
       <div class="opt"><div>바구니 자동 비움<small>담은 지 이만큼 지난 항목은 지워져요.</small></div></div>
       <div class="seg" id="daySeg" style="margin:4px 0 6px">${days
         .map((d) => `<button data-days="${d}" class="${Number(st.basketDays) === d ? 'active' : ''}">${d ? d + '일' : '안 비움'}</button>`)
@@ -587,6 +590,11 @@
       <div style="display:flex;gap:6px;margin:6px 0"><button class="small-btn" id="libDir">폴더 바꾸기</button>${
         st.libraryDir ? '<button class="small-btn" id="libDirReset">기본 위치로</button>' : ''
       }</div>
+
+      <h3>막대 색</h3>
+      <div class="seg" id="themeSeg" style="margin:4px 0 6px">${THEMES.map(
+        ([k, n]) => `<button data-theme="${k}" class="${st.theme === k ? 'active' : ''}"><i class="dot t-${k}"></i>${n}</button>`
+      ).join('')}</div>
 
       <h3>막대 위치</h3>
       <div class="seg" id="sideSeg" style="margin:4px 0 6px"><button data-side="left" class="${st.side === 'left' ? 'active' : ''}">왼쪽</button><button data-side="right" class="${st.side !== 'left' ? 'active' : ''}">오른쪽</button></div>
@@ -623,6 +631,12 @@
           if (!b) return;
           await api['settings:set']({ basketDays: Number(b.dataset.days) });
           root.querySelectorAll('#daySeg button').forEach((x) => x.classList.toggle('active', x === b));
+        };
+        root.querySelector('#themeSeg').onclick = async (e) => {
+          const b = e.target.closest('[data-theme]');
+          if (!b) return;
+          await api['settings:set']({ theme: b.dataset.theme });
+          root.querySelectorAll('#themeSeg button').forEach((x) => x.classList.toggle('active', x === b));
         };
         root.querySelector('#sideSeg').onclick = async (e) => {
           const b = e.target.closest('[data-side]');
@@ -1124,6 +1138,7 @@
   // ---------------------------------------------------------------- 메인에서 오는 소식
   api.on('state', (s) => {
     S = s;
+    document.body.dataset.theme = S.settings.theme || 'blue';
     // 지워진 항목은 선택에서 뺀다
     for (const scope of ['basket', 'lib']) {
       const live = new Set((scope === 'basket' ? S.basket.items : S.library.items).map((x) => x.id));
@@ -1160,6 +1175,7 @@
 
   api['get-state']().then((s) => {
     S = s;
+    document.body.dataset.theme = S.settings.theme || 'blue';
     ui.tab = ['lib', 'win'].includes(s.settings.tab) ? s.settings.tab : 'basket';
     renderAll();
     if (ui.tab === 'win') loadWindows();

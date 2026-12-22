@@ -275,3 +275,28 @@ textarea { resize: vertical; min-height: 150px; line-height: 1.5; }
 .secondary-wide:hover { border-color: var(--ink); }
 #winView .foot .hint { font-size: 11.5px; }
 #winView:not([hidden]) ~ .toast { bottom: 100px; }
+
+/* ---------- 막대 색 ---------- */
+/* 기본(파랑): 오래 봐도 눈이 덜 피로한 차분한 색 */
+body[data-theme="blue"] { --accent: #3f67b0; --next: #eaf0f9; }
+body[data-theme="green"] { --accent: #2f7d5b; --next: #e6f2ec; }
+body[data-theme="gray"] { --accent: #4f5764; --next: #eceef1; }
+body[data-theme="orange"] { --accent: #ff4f00; --next: #fff1e8; }
+@media (prefers-color-scheme: dark) {
+  body[data-theme="blue"] { --accent: #7fa2df; --next: #1d2737; }
+  body[data-theme="green"] { --accent: #6cc29a; --next: #1b2b23; }
+  body[data-theme="gray"] { --accent: #aab1bc; --accent-ink: #16171a; --next: #272a2f; }
+  body[data-theme="orange"] { --accent: #ff6a26; --next: #3a2418; }
+}
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -0.5px; }
+.dot.t-blue { background: #3f67b0; }
+.dot.t-green { background: #2f7d5b; }
+.dot.t-gray { background: #4f5764; }
+.dot.t-orange { background: #ff4f00; }
+
+/* ---------- 좁은 막대 ---------- */
+.logo, .pill, .icon-btn { flex: none; }
+.brand { overflow: hidden; white-space: nowrap; }
+.tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tool { height: 34px; flex-direction: row; gap: 5px; font-size: 12px; white-space: nowrap; }
+@media (max-width: 300px) { .brand .name { display: none; } }

@@ -20,6 +20,9 @@ const DEFAULT_SETTINGS = {
   shortcuts: { toggleBar: '', pasteNext: '', toggleCapture: '', clearBasket: '' },
   itemShortcuts: {},      // 보관함 항목 id → 단축키 (컴퓨터마다 따로)
   windowPins: [],         // 고정한 창 [{ id, proc, app, title }] (컴퓨터마다 따로)
+  alwaysOnTop: true,      // 막대를 항상 다른 창 위에
+  theme: 'blue',          // 막대 색: blue | green | gray | orange
+  layout: 2,              // 막대 모양 판번호. 올라가면 예전 크기를 버리고 새 기본 크기로
   firstRun: true,
 };
 
@@ -125,6 +128,12 @@ class State {
       shortcuts: { ...DEFAULT_SETTINGS.shortcuts, ...(s.shortcuts || {}) },
       itemShortcuts: { ...(s.itemShortcuts || {}) },
     };
+    // 0.1.4: 막대를 세로로 길고 좁게 바꿨다. 예전 크기는 버리고, 눈이 아프던 주황 대신 차분한 색으로.
+    if ((s.layout || 1) < DEFAULT_SETTINGS.layout) {
+      this.settings.bounds = null;
+      this.settings.layout = DEFAULT_SETTINGS.layout;
+      if (!s.theme) this.settings.theme = DEFAULT_SETTINGS.theme;
+    }
     this.basket = readJson(this.basketPath(), { version: 1, items: [] });
     if (!Array.isArray(this.basket.items)) this.basket.items = [];
     this.loadLibrary();

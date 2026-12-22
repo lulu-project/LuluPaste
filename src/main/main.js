@@ -26,7 +26,8 @@ if (IS_WIN) app.setAppUserModelId('org.luluproject.lulupaste');
 const BUNDLE_ID = 'org.luluproject.lulupaste';
 const ASSETS = path.join(__dirname, '..', '..', 'assets');
 const COLLAPSED = { width: 30, height: 132 };
-const DEFAULT_SIZE = { width: 340, height: 640 };
+const DEFAULT_SIZE = { width: 264, height: 900 }; // 세로로 길고 좁게. 높이는 화면에 맞춰 줄어든다
+const MIN_W = 220;
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -95,14 +96,14 @@ function expandedBounds() {
   if (b) {
     const wa = workAreaFor(b);
     // 화면 밖으로 나가 있으면 안으로 들인다(모니터를 뺐을 때 등)
-    const width = Math.min(Math.max(b.width, 280), wa.width);
+    const width = Math.min(Math.max(b.width, MIN_W), wa.width);
     const height = Math.min(Math.max(b.height, 320), wa.height);
     const x = Math.min(Math.max(b.x, wa.x), wa.x + wa.width - width);
     const y = Math.min(Math.max(b.y, wa.y), wa.y + wa.height - height);
     return { x, y, width, height };
   }
   const wa = workAreaFor();
-  const height = Math.min(DEFAULT_SIZE.height, wa.height - 40);
+  const height = Math.min(DEFAULT_SIZE.height, wa.height - 24);
   const width = DEFAULT_SIZE.width;
   const x = state.settings.side === 'left' ? wa.x + 8 : wa.x + wa.width - width - 8;
   return { x, y: Math.round(wa.y + (wa.height - height) / 2), width, height };
@@ -136,10 +137,10 @@ function createWindow() {
     ...b,
     frame: false,
     resizable: !state.settings.collapsed,
-    minWidth: state.settings.collapsed ? COLLAPSED.width : 280,
+    minWidth: state.settings.collapsed ? COLLAPSED.width : MIN_W,
     minHeight: state.settings.collapsed ? COLLAPSED.height : 320,
-    alwaysOnTop: true,
-    skipTaskbar: true,
+    alwaysOnTop: state.settings.alwaysOnTop,
+    skipTaskbar: state.settings.alwaysOnTop,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
@@ -160,8 +161,7 @@ function createWindow() {
       spellcheck: false,
     },
   });
-  win.setAlwaysOnTop(true, 'floating');
-  if (IS_MAC) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  applyOnTop();
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   win.once('ready-to-show', () => win.showInactive());
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -196,11 +196,26 @@ function showBar() {
   win.showInactive();
 }
 
+// 「항상 위에」를 끄면 다른 창 뒤로 갈 수 있으니, 작업 표시줄에서 찾을 수 있게 한다.
+function applyOnTop() {
+  if (!win) return;
+  const on = !!state.settings.alwaysOnTop;
+  win.setAlwaysOnTop(on, 'floating');
+  if (!IS_MAC) win.setSkipTaskbar(on);
+  if (IS_MAC) win.setVisibleOnAllWorkspaces(on, { visibleOnFullScreen: on });
+}
+
 function toggleBar() {
   if (!win) return createWindow();
   if (!win.isVisible()) {
     win.showInactive();
     if (state.settings.collapsed) setCollapsed(false);
+    return;
+  }
+  // 다른 창 뒤에 숨어 있으면 접지 말고 앞으로 꺼낸다.
+  if (!state.settings.alwaysOnTop && !state.settings.collapsed) {
+    win.moveTop();
+    win.showInactive();
     return;
   }
   setCollapsed(!state.settings.collapsed);
@@ -793,6 +808,7 @@ function setupIpc() {
   handle('settings:set', (patch) => {
     state.setSettings(patch);
     if ('openAtLogin' in patch) applyLoginItem();
+    if ('alwaysOnTop' in patch) applyOnTop();
     if ('basketDays' in patch && state.expireBasket()) state.cleanOrphanFiles();
     push();
   });
