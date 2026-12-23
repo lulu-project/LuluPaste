@@ -65,6 +65,31 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # 최신본만 남기기: 이번 빌드가 모두 성공하면, 그 전 빌드들이 남긴 설치 파일(artifact)을 지운다.
+  # 빌드가 하나라도 실패하면 이 단계는 건너뛰어서, 쓰던 설치 파일은 그대로 남는다.
+  # PR 빌드는 main의 설치 파일을 지우지 않는다. Releases, 태그, 코드는 건드리지 않는다.
+  cleanup:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: 이전 빌드의 설치 파일 지우기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          # 이번 실행보다 먼저 시작한 실행의 것만 지운다(늦게 끝난 옛 빌드가 새 것을 지우지 않도록).
+          ids=$(gh api --paginate "repos/$REPO/actions/artifacts?per_page=100" \
+            --jq ".artifacts[] | select(.expired == false and (.name | startswith(\"LuluPaste-\")) and .workflow_run.id < $RUN_ID) | .id")
+          n=0
+          for id in $ids; do
+            gh api -X DELETE "repos/$REPO/actions/artifacts/$id" && n=$((n + 1))
+          done
+          echo "지운 이전 설치 파일: $n개"
+
   release:
     if: >-
       github.event_name == 'release' ||
