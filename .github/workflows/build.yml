@@ -63,6 +63,7 @@ jobs:
           name: LuluPaste-${{ matrix.name }}
           path: ${{ matrix.files }}
           if-no-files-found: error
+          retention-days: 3
 
   release:
     if: >-
